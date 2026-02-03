@@ -1,0 +1,635 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Planificateur Gantt</title>
+  <style>
+    :root{
+      /* Variables pour le tuning rapide */
+      --gantt-row-height: 36px;
+      --gantt-bar-height: 18px;
+      --gantt-left-width: 280px;  /* Panneau infos tâches */
+      --gantt-right-actions: 84px;/* Colonne actions compacte */
+      --gantt-col-width: 28px;    /* Largeur par jour */
+      --gantt-header-bg: #eef1f5;
+      --gantt-grid: #e2e6ea;
+      --gantt-grid-light: #f2f4f6;
+      --gantt-accent: #5b78e7;
+      --gantt-accent-2: #764ba2;
+      --gantt-text: #1f2328;
+      --gantt-sub: #6b7280;
+      --today-line: #ff3b30;
+      --row-hover: #f7f9fc;
+      --row-alt: #fbfcfe;
+      --focus-ring: 0 0 0 2px rgba(91,120,231,.35);
+    }
+
+    * { box-sizing: border-box; margin:0; padding:0; }
+    body{
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Liberation Sans", sans-serif;
+      background: #f5f5f5;
+      color: var(--gantt-text);
+      padding: 16px;
+    }
+
+    .container{
+      max-width: 1400px;
+      margin: 0 auto;
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0,0,0,.08);
+      overflow: hidden;
+    }
+
+    .header{
+      background: linear-gradient(135deg, var(--gantt-accent) 0%, var(--gantt-accent-2) 100%);
+      color: #fff;
+      padding: 16px 20px;
+    }
+    .header h1{ font-size: 20px; font-weight: 700; }
+    .header p{ opacity: .9; margin-top: 2px; font-size: 13px; }
+
+    .controls{
+      padding: 14px 16px;
+      background: #fafbfc;
+      border-bottom: 1px solid var(--gantt-grid);
+    }
+    .form-group{
+      display: flex; gap:10px; align-items: center; margin-bottom:10px; flex-wrap: wrap;
+    }
+    .form-group label{ min-width: 120px; font-weight: 600; font-size: 13px; color: #374151; }
+    input, textarea, button{
+      padding: 6px 10px;
+      border: 1px solid #d0d7de;
+      border-radius: 6px;
+      font-size: 13px;
+      outline: none;
+    }
+    input:focus, textarea:focus, button:focus{ box-shadow: var(--focus-ring); border-color: var(--gantt-accent); }
+    input[type="text"], input[type="date"], textarea{ flex: 1; min-width: 140px; }
+    textarea{ resize: vertical; min-height: 42px; }
+
+    button{
+      background: #2ea44f;
+      color: #fff; border: none; cursor: pointer;
+      transition: filter .15s ease;
+      display: inline-flex; align-items: center; gap:6px;
+    }
+    button:hover{ filter: brightness(0.95); }
+    .btn-secondary{ background: #6c757d; }
+    .btn-danger{ background: #d12d3a; }
+    .btn-ghost{
+      background: transparent; border: 1px solid #d0d7de; color:#24292f;
+    }
+    .btn-small{ padding: 4px 8px; font-size: 12px; border-radius: 5px; }
+
+    .gantt-container{ overflow: hidden; }
+    .gantt-shell{
+      display: grid;
+      grid-template-columns: var(--gantt-left-width) 1fr var(--gantt-right-actions);
+      border-top: 1px solid var(--gantt-grid);
+    }
+
+    /* En-têtes */
+    .gantt-header{
+      position: sticky; top: 0; z-index: 5;
+      display: contents; /* permettre 3 colonnes stickées */
+    }
+    .gantt-header .head-cell{
+      background: var(--gantt-header-bg);
+      border-bottom: 1px solid var(--gantt-grid);
+      font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .02em;
+      padding: 8px 10px; color: #374151;
+    }
+    .gantt-header .timeline-head{
+      padding:0; overflow: hidden; position: relative;
+      border-left: 1px solid var(--gantt-grid);
+      border-right: 1px solid var(--gantt-grid);
+      display: grid;
+      grid-auto-rows: min-content; /* 2 lignes: weekday + jour/mois */
+      gap: 0;
+    }
+
+    /* Grilles d’en-tête (2 niveaux) */
+    .timeline-grid{
+      display: grid;
+      align-items: center;
+      /* colonnes dynamiques en ligne via style attr */
+    }
+    .timeline-grid.weekdays{
+      min-height: 22px;
+      border-bottom: 1px solid var(--gantt-grid);
+      background: #f4f6f9;
+    }
+    .timeline-grid.dates{
+      min-height: 36px;
+      background: transparent;
+    }
+
+    /* Cellules weekday (lun, mar, …) */
+    .timeline-grid .weekday-col{
+      border-right: 1px solid var(--gantt-grid);
+      text-align: center;
+      font-size: 11px;
+      color:#4b5563;
+      padding: 2px 0;
+      font-weight: 600;
+      text-transform: lowercase;
+      background: transparent;
+    }
+
+    /* Cellules date en 2 lignes (Jour / Mois) */
+    .timeline-grid .date-col{
+      border-right: 1px solid var(--gantt-grid);
+      text-align: center;
+      color:#334155;
+      padding: 2px 0 4px;
+      line-height: 1.05;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+    }
+    .timeline-grid .date-col .day{
+      font-weight: 700;
+      font-size: 12px;
+    }
+    .timeline-grid .date-col .month{
+      font-size: 10px;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: .02em;
+    }
+    /* Mise en avant des 1ers du mois */
+    .timeline-grid .date-col.month-start{
+      background: #f7f9fc;
+      border-left: 2px solid #cbd5e1;
+    }
+    .timeline-grid .weekday-col.month-start{
+      background: #eef2f7;
+      border-left: 2px solid #cbd5e1;
+    }
+
+    /* Corps */
+    .gantt-body{ display: contents; }
+    .gantt-row{
+      display: contents; /* 3 cellules sur la même ligne */
+    }
+    .cell-left{
+      border-bottom: 1px solid var(--gantt-grid);
+      background: #fff;
+      padding: 6px 10px;
+      display: flex; align-items: center; gap: 8px; min-height: var(--gantt-row-height);
+    }
+    .cell-left.alt{ background: var(--row-alt); }
+    .cell-left:hover{ background: var(--row-hover); }
+
+    .task-badge{
+      width: 10px; height: 10px; border-radius: 2px; background: var(--gantt-accent); flex: 0 0 auto;
+      opacity: .85;
+    }
+    .task-meta{
+      display: flex; flex-direction: column; gap: 2px; min-width: 0; /* pour ellipsis */
+    }
+    .task-name{
+      font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .task-desc{
+      font-size: 11px; color: var(--gantt-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .cell-timeline{
+      border-left: 1px solid var(--gantt-grid);
+      border-right: 1px solid var(--gantt-grid);
+      border-bottom: 1px solid var(--gantt-grid);
+      background:
+        repeating-linear-gradient(90deg, var(--gantt-grid-light) 0px, var(--gantt-grid-light) 1px, transparent 1px, transparent var(--gantt-col-width));
+      position: relative; min-height: var(--gantt-row-height);
+      overflow: hidden;
+    }
+    .cell-timeline.alt{ background-color: #fff; }
+    .timeline-inner{
+      position: relative; height: 100%;
+    }
+
+    .task-bar{
+      position: absolute;
+      height: var(--gantt-bar-height);
+      background: linear-gradient(135deg, var(--gantt-accent) 0%, var(--gantt-accent-2) 100%);
+      border-radius: 9px;
+      color: #fff; font-size: 10.5px; font-weight: 600;
+      display: inline-flex; align-items: center; justify-content: center;
+      box-shadow: 0 1px 2px rgba(0,0,0,.15);
+      cursor: pointer; padding: 0 8px;
+      top: calc((var(--gantt-row-height) - var(--gantt-bar-height)) / 2);
+      transition: transform .12s ease;
+      white-space: nowrap;
+    }
+    .task-bar:hover{ transform: translateY(-1px); }
+
+    .today-line{
+      position: absolute; top: 0; bottom: 0; width: 2px; background: var(--today-line);
+      box-shadow: 0 0 0 1px rgba(255,59,48,.15);
+      pointer-events: none;
+    }
+
+    .cell-actions{
+      border-bottom: 1px solid var(--gantt-grid);
+      background: #fff;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      min-height: var(--gantt-row-height);
+    }
+    .cell-actions.alt{ background: var(--row-alt); }
+
+    /* Icônes actions */
+    .icon-btn{
+      width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 6px; border: 1px solid #d0d7de; background: #fff;
+      color:#374151; cursor: pointer;
+      transition: background .12s ease, border-color .12s ease, transform .05s ease;
+    }
+    .icon-btn:hover{ background: #f3f4f6; }
+    .icon-btn:active{ transform: scale(.98); }
+    .icon-btn.edit{ color: #1f6feb; border-color:#b6d3ff; }
+    .icon-btn.delete{ color: #d12d3a; border-color:#fac2c7; }
+
+    .no-tasks{
+      text-align: center; padding: 48px 16px; color: #6b7280;
+    }
+
+    /* Modale */
+    .edit-form{
+      display: none; position: fixed; inset: 0; margin: auto; width: 420px;
+      background: #fff; padding: 16px; border-radius: 10px; z-index: 1001;
+      box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    }
+    .overlay{
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000;
+    }
+
+    /* Accessibilité – focus visible sur les boutons/icônes */
+    .icon-btn:focus, .btn-small:focus, button:focus{ box-shadow: var(--focus-ring); outline: none; }
+  </style>
+</head>
+<body>
+  <div class="container" role="application" aria-label="Planificateur Gantt">
+    <div class="header">
+      <h1>📊 Planificateur Gantt</h1>
+      <p>Gérez vos projets et visualisez vos tâches</p>
+    </div>
+
+    <div class="controls">
+      <form id="taskForm" aria-label="Formulaire d’ajout de tâches">
+        <div class="form-group">
+          <label for="taskName">Nom de la tâche :</label>
+          <input type="text" id="taskName" required placeholder="Nom de la tâche" />
+        </div>
+        <div class="form-group">
+          <label for="taskDesc">Description :</label>
+          <textarea id="taskDesc" placeholder="Description de la tâche (optionnel)"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="startDate">Date de début :</label>
+          <input type="date" id="startDate" required />
+          <label for="endDate">Date de fin :</label>
+          <input type="date" id="endDate" required />
+        </div>
+        <div class="form-group">
+          <button type="submit" title="Ajouter la tâche">➕ Ajouter</button>
+          <button type="button" id="cancelEdit" class="btn-secondary" style="display:none">Annuler</button>
+          <button type="button" id="clearAll" class="btn-ghost" title="Effacer toutes les tâches">🧹 Effacer tout</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="gantt-container">
+      <!-- En-tête + corps dans une même grille à 3 colonnes -->
+      <div class="gantt-shell" id="ganttShell">
+        <!-- En-têtes -->
+        <div class="gantt-header">
+          <div class="head-cell" style="grid-column: 1">Tâches</div>
+
+          <!-- En-tête timeline à 2 niveaux : weekdays (haut) + dates (bas) -->
+          <div class="head-cell timeline-head" style="grid-column: 2">
+            <div id="timelineHeaderWeekdays" class="timeline-grid weekdays" aria-hidden="false"></div>
+            <div id="timelineHeaderDates" class="timeline-grid dates" aria-hidden="false"></div>
+          </div>
+
+          <div class="head-cell" style="grid-column: 3; text-align:center;">Actions</div>
+        </div>
+
+        <!-- Corps (injecté par JS) -->
+        <div class="gantt-body" id="ganttBody">
+          <div class="no-tasks">
+            <h3>Aucune tâche</h3>
+            <p>Ajoutez votre première tâche pour commencer à visualiser votre planning</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale d’édition -->
+  <div class="overlay" id="overlay" aria-hidden="true"></div>
+  <div class="edit-form" id="editForm" role="dialog" aria-modal="true" aria-labelledby="editTitle">
+    <h3 id="editTitle" style="margin-bottom:10px">Modifier la tâche</h3>
+    <form id="editTaskForm">
+      <div class="form-group">
+        <label for="editTaskName">Nom :</label>
+        <input type="text" id="editTaskName" required />
+      </div>
+      <div class="form-group">
+        <label for="editTaskDesc">Description :</label>
+        <textarea id="editTaskDesc"></textarea>
+      </div>
+      <div class="form-group">
+        <label for="editStartDate">Début :</label>
+        <input type="date" id="editStartDate" required />
+        <label for="editEndDate">Fin :</label>
+        <input type="date" id="editEndDate" required />
+      </div>
+      <div class="form-group" style="justify-content:flex-end">
+        <button type="submit">💾 Sauvegarder</button>
+        <button type="button" id="closeEdit" class="btn-secondary">Annuler</button>
+      </div>
+    </form>
+  </div>
+
+  <script>
+    class GanttPlanner {
+      constructor() {
+        this.tasks = JSON.parse(localStorage.getItem('ganttTasks')) || [];
+        this.currentEditIndex = -1;
+        this.cacheDom();
+        this.bindEvents();
+        this.render();
+      }
+
+      cacheDom(){
+        this.ganttBody = document.getElementById('ganttBody');
+        this.timelineHeaderWeekdays = document.getElementById('timelineHeaderWeekdays');
+        this.timelineHeaderDates = document.getElementById('timelineHeaderDates');
+        this.overlay = document.getElementById('overlay');
+        this.editFormEl = document.getElementById('editForm');
+      }
+
+      bindEvents(){
+        document.getElementById('taskForm').addEventListener('submit', (e) => {
+          e.preventDefault(); this.addOrUpdateTask();
+        });
+        document.getElementById('editTaskForm').addEventListener('submit', (e) => {
+          e.preventDefault(); this.saveEdit();
+        });
+        document.getElementById('cancelEdit').addEventListener('click', () => this.cancelEdit());
+        document.getElementById('closeEdit').addEventListener('click', () => this.closeEditForm());
+        document.getElementById('clearAll').addEventListener('click', () => {
+          if(confirm('Effacer toutes les tâches ?')){ this.tasks = []; this.persist(); this.render(); }
+        });
+        this.overlay.addEventListener('click', () => this.closeEditForm());
+      }
+
+      persist(){ localStorage.setItem('ganttTasks', JSON.stringify(this.tasks)); }
+
+      resetCreateForm(){ document.getElementById('taskForm').reset(); }
+
+      addOrUpdateTask(){
+        const name = document.getElementById('taskName').value.trim();
+        const desc = document.getElementById('taskDesc').value.trim();
+        const startDate = document.getElementById('startDate').value;
+        const endDate = document.getElementById('endDate').value;
+
+        if (!name) { alert('Le nom de la tâche est requis.'); return; }
+        if (new Date(startDate) > new Date(endDate)) {
+          alert('La date de fin doit être postérieure à la date de début');
+          return;
+        }
+
+        const base = { id: Date.now(), name, description: desc, startDate, endDate };
+        this.tasks.push(base);
+        this.persist();
+        this.resetCreateForm();
+        this.render();
+      }
+
+      editTask(index){
+        const t = this.tasks[index]; if(!t) return;
+        document.getElementById('editTaskName').value = t.name;
+        document.getElementById('editTaskDesc').value = t.description || '';
+        document.getElementById('editStartDate').value = t.startDate;
+        document.getElementById('editEndDate').value = t.endDate;
+        this.currentEditIndex = index;
+        this.openEditForm();
+      }
+
+      saveEdit(){
+        const name = document.getElementById('editTaskName').value.trim();
+        const desc = document.getElementById('editTaskDesc').value.trim();
+        const startDate = document.getElementById('editStartDate').value;
+        const endDate = document.getElementById('editEndDate').value;
+        if (!name) { alert('Le nom de la tâche est requis.'); return; }
+        if (new Date(startDate) > new Date(endDate)) {
+          alert('La date de fin doit être postérieure à la date de début');
+          return;
+        }
+        if (this.currentEditIndex >= 0) {
+          this.tasks[this.currentEditIndex] = {
+            ...this.tasks[this.currentEditIndex],
+            name, description: desc, startDate, endDate
+          };
+          this.persist();
+          this.closeEditForm();
+          this.render();
+        }
+      }
+
+      deleteTask(index){
+        if (!confirm('Supprimer cette tâche ?')) return;
+        this.tasks.splice(index, 1);
+        this.persist();
+        this.render();
+      }
+
+      openEditForm(){
+        this.overlay.style.display = 'block';
+        this.editFormEl.style.display = 'block';
+      }
+
+      closeEditForm(){
+        this.overlay.style.display = 'none';
+        this.editFormEl.style.display = 'none';
+        this.currentEditIndex = -1;
+      }
+
+      cancelEdit(){
+        this.currentEditIndex = -1;
+        document.getElementById('cancelEdit').style.display = 'none';
+        this.resetCreateForm();
+      }
+
+      getDateRange(){
+        if (this.tasks.length === 0){
+          const today = new Date(); const end = new Date(today); end.setDate(end.getDate() + 7);
+          return { start: today, end };
+        }
+        const dates = this.tasks.flatMap(t => [new Date(t.startDate), new Date(t.endDate)]);
+        const start = new Date(Math.min(...dates));
+        const end = new Date(Math.max(...dates));
+        // marge calendrier
+        start.setDate(start.getDate() - 3);
+        end.setDate(end.getDate() + 3);
+        // normaliser à minuit
+        start.setHours(0,0,0,0); end.setHours(0,0,0,0);
+        return { start, end };
+      }
+
+      generateDates(start, end){
+        const days = []; const cur = new Date(start);
+        while (cur <= end){
+          days.push(new Date(cur));
+          cur.setDate(cur.getDate() + 1);
+        }
+        return days;
+      }
+
+      formatDayNumber(d){
+        return d.toLocaleDateString('fr-FR', { day: '2-digit' });
+      }
+      formatMonthShort(d){
+        const raw = d.toLocaleDateString('fr-FR', { month: 'short' });
+        return raw.replace('.', '').toLowerCase(); // janv, févr, ...
+      }
+      formatWeekdayShort(d){
+        const raw = d.toLocaleDateString('fr-FR', { weekday: 'short' });
+        return raw.replace('.', '').toLowerCase(); // lun, mar, ...
+      }
+
+      getTodayOffsetPx(start, totalWidth, totalDays){
+        const today = new Date(); today.setHours(0,0,0,0);
+        if (today < start) return null;
+        const daysFromStart = (today - start) / 86400000;
+        if (daysFromStart > totalDays) return null;
+        return (daysFromStart / totalDays) * totalWidth;
+      }
+
+      calculateBarPos(taskStart, taskEnd, rangeStart, rangeEnd, pxPerDay){
+        const startOffsetDays = (new Date(taskStart) - rangeStart) / 86400000;
+        const durationDays = ((new Date(taskEnd) - new Date(taskStart)) / 86400000) + 1;
+        const left = Math.max(0, startOffsetDays * pxPerDay);
+        const width = Math.max(10, durationDays * pxPerDay);
+        return { left, width };
+      }
+
+      /* --------- NOUVEAU : En-tête à 2 lignes ---------- */
+      renderHeader(dates){
+        // Gabarit de colonnes pour les deux rangées d’en-tête
+        const template = `repeat(${dates.length}, var(--gantt-col-width))`;
+        this.timelineHeaderWeekdays.style.gridTemplateColumns = template;
+        this.timelineHeaderDates.style.gridTemplateColumns = template;
+
+        // Weekdays (haut)
+        this.timelineHeaderWeekdays.innerHTML = dates.map(d => {
+          const isMonthStart = d.getDate() === 1;
+          const title = d.toLocaleDateString('fr-FR', { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
+          return `
+            <div class="weekday-col ${isMonthStart ? 'month-start' : ''}" title="${title}">
+              ${this.formatWeekdayShort(d)}
+            </div>
+          `;
+        }).join('');
+
+        // Dates (bas) : Jour / Mois (2 lignes)
+        this.timelineHeaderDates.innerHTML = dates.map(d => {
+          const isMonthStart = d.getDate() === 1;
+          const title = d.toLocaleDateString('fr-FR', { weekday:'long', day:'2-digit', month:'long', year:'numeric' });
+          return `
+            <div class="date-col ${isMonthStart ? 'month-start' : ''}" title="${title}">
+              <span class="day">${this.formatDayNumber(d)}</span>
+              <span class="month">${this.formatMonthShort(d)}</span>
+            </div>
+          `;
+        }).join('');
+      }
+
+      render(){
+        // Prépare l’en-tête selon présence de tâches
+        if (this.tasks.length === 0){
+          this.ganttBody.innerHTML = `
+            <div class="no-tasks">
+              <h3>Aucune tâche</h3>
+              <p>Ajoutez votre première tâche pour commencer à visualiser votre planning</p>
+            </div>`;
+          const tmpStart = new Date(); tmpStart.setHours(0,0,0,0);
+          const tmpEnd = new Date(tmpStart); tmpEnd.setDate(tmpEnd.getDate()+7);
+          const dates = this.generateDates(tmpStart, tmpEnd);
+          this.renderHeader(dates);
+          return;
+        }
+
+        const { start, end } = this.getDateRange();
+        const dates = this.generateDates(start, end);
+        this.renderHeader(dates);
+
+        // Timeline dimension
+        const pxPerDay = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--gantt-col-width')) || 28;
+        const totalWidth = dates.length * pxPerDay;
+        const todayX = this.getTodayOffsetPx(start, totalWidth, dates.length-1);
+
+        // Construire le corps : 3 cellules par ligne (left, timeline, actions)
+        let rowsHtml = '';
+        this.tasks.forEach((t, i) => {
+          const pos = this.calculateBarPos(t.startDate, t.endDate, start, end, pxPerDay);
+          const alt = i % 2 === 1 ? ' alt' : '';
+          const tooltip = `${t.name}: ${t.startDate} → ${t.endDate}${t.description ? ' • ' + t.description : ''}`;
+          rowsHtml += `
+            <div class="gantt-row" role="row">
+              <div class="cell-left${alt}" role="gridcell">
+                <span class="task-badge" aria-hidden="true"></span>
+                <div class="task-meta" title="${t.description ? t.description.replace(/"/g,'&quot;') : ''}">
+                  <div class="task-name">${t.name}</div>
+                  ${t.description ? `<div class="task-desc">${t.description}</div>` : ''}
+                </div>
+              </div>
+              <div class="cell-timeline${alt}" role="gridcell">
+                <div class="timeline-inner" style="min-width:${totalWidth}px">
+                  ${todayX !== null ? `<div class="today-line" style="left:${todayX}px"></div>` : ''}
+                  <div class="task-bar"
+                       style="left:${pos.left}px; width:${pos.width}px;"
+                       title="${tooltip}"
+                       tabindex="0"
+                       role="button"
+                       aria-label="Éditer ${t.name}"
+                       onclick="ganttApp.editTask(${i})"
+                       onkeypress="if(event.key==='Enter'){ganttApp.editTask(${i})}">
+                    ${t.name}
+                  </div>
+                </div>
+              </div>
+              <div class="cell-actions${alt}" role="gridcell">
+                <button class="icon-btn edit" aria-label="Modifier la tâche" title="Modifier"
+                        onclick="ganttApp.editTask(${i})">✏️</button>
+                <button class="icon-btn delete" aria-label="Supprimer la tâche" title="Supprimer"
+                        onclick="ganttApp.deleteTask(${i})">🗑️</button>
+              </div>
+            </div>
+          `;
+        });
+
+        this.ganttBody.innerHTML = rowsHtml;
+      }
+    }
+
+    // API globale pour les handlers inline
+    const ganttApp = new GanttPlanner();
+
+    // Dates par défaut
+    const today = new Date(); today.setHours(0,0,0,0);
+    document.getElementById('startDate').valueAsDate = today;
+    const in7 = new Date(today); in7.setDate(in7.getDate() + 7);
+    document.getElementById('endDate').valueAsDate = in7;
+  </script>
+</body>
+</html>
+``
